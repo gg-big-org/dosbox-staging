@@ -171,9 +171,9 @@ void increaseticks();
 void increaseticks_fixed();
 
 static constexpr auto frame_pace_us = usT(static_cast<int>(1000000.0 / FRAME_RATE));
-static constexpr auto frame_pace_ms = static_cast<uint32_t>(frame_pace_us.count()) /
+static constexpr auto frame_pace_ms = static_cast<int>(frame_pace_us.count()) /
                                       1000;
-static constexpr auto max_latency_ms = static_cast<uint32_t>(frame_pace_us.count()) *
+static constexpr auto max_latency_ms = static_cast<int>(frame_pace_us.count()) *
                                        MAX_FRAME_QUEUE / 1000;
 
 static std::atomic<int> pic_balance = {};
@@ -204,7 +204,7 @@ bool cycles_below_max()
 	return cycle_selector < cycle_range.end();
 }
 
-void increase_cycles(const uint32_t current_latency_ms)
+void increase_cycles(const int current_latency_ms)
 {
 	if (cycles_below_max() && !cycle_adjust_tempo) {
 		const auto original_cycles = CPU_CycleMax;
@@ -213,7 +213,7 @@ void increase_cycles(const uint32_t current_latency_ms)
 		                       ? cycle_range.back()
 		                       : *cycle_selector;
 		if (CPU_CycleMax != original_cycles)
-			LOG_MSG("SCHED: %u ms queue, increased cycles to %u",
+			LOG_MSG("SCHED: %d ms queue, increased cycles to %u",
 			        current_latency_ms, CPU_CycleMax);
 	}
 }
@@ -223,7 +223,7 @@ bool cycles_above_min()
 	return cycle_selector > cycle_range.begin();
 }
 
-void decrease_cycles(uint32_t current_latency_ms)
+void decrease_cycles(const int current_latency_ms)
 {
 	const auto original_cycles = CPU_CycleMax;
 	const auto frames_delayed = 1 + (current_latency_ms - max_latency_ms) /
@@ -237,7 +237,7 @@ void decrease_cycles(uint32_t current_latency_ms)
 		}
 	}
 	if (CPU_CycleMax != original_cycles)
-		LOG_MSG("SCHED: %u ms queue, decreasing cycles to %u",
+		LOG_MSG("SCHED: %d ms queue, decreasing cycles to %u",
 		        current_latency_ms, CPU_CycleMax);
 }
 
@@ -286,7 +286,7 @@ void increaseticks_fixed()
 
 	const auto ticksNew = GetTicks();
 	if (ticksNew > ticksLast) {
-		ticksRemain = ticksNew - ticksLast;
+		ticksRemain = static_cast<int>(ticksNew - ticksLast);
 		ticksLast = ticksNew;
 		if (ticksRemain > max_latency_ms) {
 			decrease_cycles(ticksRemain);
