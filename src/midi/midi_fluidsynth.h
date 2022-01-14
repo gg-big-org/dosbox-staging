@@ -28,6 +28,7 @@
 #if C_FLUIDSYNTH
 
 #include <atomic>
+#include <deque>
 #include <memory>
 #include <vector>
 #include <fluidsynth.h>
@@ -51,6 +52,7 @@ public:
 private:
 	void MixerCallBack(uint16_t requested_frames);
 	uint16_t GetRemainingFrames();
+	bool IsSelected(const std::string &needle);
 	void Render();
 
 	using fluid_settings_ptr_t =
@@ -60,7 +62,7 @@ private:
 	fluid_settings_ptr_t settings{nullptr, &delete_fluid_settings};
 	fsynth_ptr_t synth{nullptr, &delete_fluid_synth};
 	mixer_channel_t channel = nullptr;
-	std::string selected_font = "";
+	std::deque<std::string> selected_fonts = {};
 
 	std::vector<float> play_buffer = {};
 	static constexpr auto num_buffers = 20;

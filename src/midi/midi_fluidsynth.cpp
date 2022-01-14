@@ -25,7 +25,7 @@
 #if C_FLUIDSYNTH
 
 #include <cassert>
-#include <deque>
+#include <iterator>
 #include <string>
 #include <tuple>
 
@@ -55,6 +55,8 @@ static void init_fluid_dosbox_settings(Section_prop &secprop)
 	        "absolute or relative path, or the name of an .sf2 inside\n"
 	        "the 'soundfonts' directory within your DOSBox configuration\n"
 	        "directory.\n"
+	        "Multiple soundfonts can be loaded if comma-separated.\n"
+	        "For example: piano.sf2, brass.sf2, drums.sf2\n"
 	        "Note: The optional volume scaling percentage after the filename\n"
 	        "has been deprecated. Please use a mixer command instead to\n"
 	        "change the FluidSynth audio channel's volume, e.g.:\n"
@@ -197,8 +199,11 @@ static std::deque<std::string> get_data_dirs()
 
 #endif
 
-static std::string find_sf_file(const std::string &name)
+// Return the file path to the given soundfont name.
+// If the soundfont isn't found, then an empty string is returned.
+static std::string find_sf_file(std::string name)
 {
+	trim(name);
 	const std::string sf_path = CROSS_ResolveHome(name);
 	if (path_exists(sf_path))
 		return sf_path;
@@ -209,10 +214,27 @@ static std::string find_sf_file(const std::string &name)
 				return sf;
 		}
 	}
+	LOG_MSG("MIDI: Failed to find '%s' soundfont, will skip it.", name.c_str());
 	return "";
 }
 
-MidiHandlerFluidsynth::MidiHandlerFluidsynth() : keep_rendering(false) {}
+MidiHandlerFluidsynth::MidiHandlerFluidsynth()
+        : soft_limiter("FSYNTH"),
+          keep_rendering(false)
+{}
+
+// Constructs a comma-separated string from the deque of soundfont paths
+static std::string soundfonts_to_csv(const std::deque<std::string> &soundfonts)
+{
+	std::string csv;
+	for (auto it = soundfonts.begin(); it != soundfonts.end(); ++it) {
+		csv += *it;
+		if (std::next(it) != soundfonts.end()) {
+			csv += ", ";
+		}
+	}
+	return csv;
+}
 
 bool MidiHandlerFluidsynth::Open([[maybe_unused]] const char *conf)
 {
@@ -246,31 +268,35 @@ bool MidiHandlerFluidsynth::Open([[maybe_unused]] const char *conf)
 	}
 
 	// Load the requested SoundFont or quit if none provided
-	const char *sf_file = section->Get_string("soundfont");
-	const auto sf_spec = parse_sf_pref(sf_file);
+	auto *section = static_cast<Section_prop *>(control->GetSection("fluidsynth"));
+	const auto sf_spec = parse_sf_pref(section->Get_string("soundfont"), 100);
 	const auto soundfont = find_sf_file(std::get<std::string>(sf_spec));
 	auto scale_by_percent = std::get<int>(sf_spec);
 
-	if (!soundfont.empty() && fluid_synth_sfcount(fluid_synth.get()) == 0) {
+	// Try loading the soundfonts
+	for (const auto &soundfont : soundfonts)
 		fluid_synth_sfload(fluid_synth.get(), soundfont.data(), true);
 	}
 	if (fluid_synth_sfcount(fluid_synth.get()) == 0) {
-		LOG_WARNING("FSYNTH: FluidSynth failed to load '%s', check the path.",
-		        sf_file);
+		LOG_MSG("MIDI: FluidSynth failed to load '%s', check the path.",
+		        soundfont.c_str());
 		return false;
 	}
 
+	if (scale_by_percent < 1 || scale_by_percent > 500) {
+		LOG_MSG("MIDI: FluidSynth invalid scaling of %d%% provided; resetting to 100%%",
+		        scale_by_percent);
+		scale_by_percent = 100;
+	}
+	fluid_synth_set_gain(fluid_synth.get(),
+	                     static_cast<float>(scale_by_percent) / 100.0f);
+
 	// Let the user know that the SoundFont was loaded
-	LOG_MSG("FSYNTH: Using SoundFont '%s'", soundfont.c_str());
-
-	if (scale_by_percent >= 0)
-		LOG_WARNING("FSYNTH: SoundFont volume scaling has been deprecated. "
-		            "Please use the MIXER command to set the volume of the "
-		            "FluidSynth audio channel instead: MIXER FSYNTH %d",
-		            scale_by_percent);
-
-	// Set unity gain
-	fluid_synth_set_gain(fluid_synth.get(), 1.0f);
+	if (scale_by_percent == 100)
+		LOG_MSG("MIDI: Using SoundFont '%s'", soundfont.c_str());
+	else
+		LOG_MSG("MIDI: Using SoundFont '%s' with voices scaled by %d%%",
+		        soundfont.c_str(), scale_by_percent);
 
 	constexpr int fx_group = -1; // applies setting to all groups
 
@@ -308,7 +334,7 @@ bool MidiHandlerFluidsynth::Open([[maybe_unused]] const char *conf)
 	                                 find_in_case_insensitive("zdoom", soundfont);
 	if (chorus_enabled && chorus[0] == "auto" && is_problematic_font) {
 		chorus_enabled = false;
-		LOG_INFO("FSYNTH: Chorus auto-disabled due to known issues with the %s soundfont",
+		LOG_INFO("MIDI: Chorus auto-disabled due to known issues with the %s soundfont",
 		         soundfont.c_str());
 	}
 
@@ -448,7 +474,7 @@ bool MidiHandlerFluidsynth::Open([[maybe_unused]] const char *conf)
 	settings = std::move(fluid_settings);
 	synth = std::move(fluid_synth);
 	channel = std::move(mixer_channel);
-	selected_font = soundfont;
+	selected_fonts = soundfonts;
 
 	// Start rendering audio
 	keep_rendering = true;
@@ -498,7 +524,7 @@ void MidiHandlerFluidsynth::Close()
 	synth.reset();
 	settings.reset();
 	last_played_frame = 0;
-	selected_font.clear();
+	selected_font = "";
 
 	is_open = false;
 }
@@ -641,10 +667,16 @@ std::string format_sf2_line(size_t width, const std_fs::path &sf2_path)
 	return line;
 }
 
+bool MidiHandlerFluidsynth::IsSelected(const std::string &needle)
+{
+	return (std::find(selected_fonts.begin(), selected_fonts.end(), needle) !=
+	        selected_fonts.end());
+}
+
 MIDI_RC MidiHandlerFluidsynth::ListAll(Program *caller)
 {
 	auto *section = static_cast<Section_prop *>(control->GetSection("fluidsynth"));
-	const auto sf_spec = parse_sf_pref(section->Get_string("soundfont"));
+	const auto sf_spec = parse_sf_pref(section->Get_string("soundfont"), 100);
 	const auto sf_name = std::get<std::string>(sf_spec);
 	const size_t term_width = INT10_GetTextColumns();
 
@@ -657,11 +689,13 @@ MIDI_RC MidiHandlerFluidsynth::ListAll(Program *caller)
 			caller->WriteOut("  %s\n", line.c_str());
 	};
 
-	// If selected soundfont exists in the current working directory,
-	// then print it.
-	const std::string sf_path = CROSS_ResolveHome(sf_name);
-	if (path_exists(sf_path)) {
-		write_line((sf_path == selected_font), sf_name);
+	// Print the selected soundfont(s) if they exist in the current working
+	// directory
+	for (const auto &sf_name : soundfonts) {
+		const std::string sf_path = CROSS_ResolveHome(sf_name);
+		if (path_exists(sf_path)) {
+			write_line(IsSelected(sf_path), sf_name);
+		}
 	}
 
 	// Go through all soundfont directories and list all .sf2 files.
@@ -680,10 +714,12 @@ MIDI_RC MidiHandlerFluidsynth::ListAll(Program *caller)
 			if (ext != ".sf2")
 				continue;
 
-			const auto &sf2_path = entry.path();
-			const auto line = format_sf2_line(term_width - 2, sf2_path);
-			const bool highlight = is_open && (selected_font ==
-			                                   sf2_path.string());
+			const std::string font_path = dir_path + dir_entry_name;
+
+			const auto line = format_sf2_line(term_width - 2,
+			                                  dir_entry_name, font_path);
+			const bool highlight = is_open &&
+			                       (selected_font == font_path);
 
 			write_line(highlight, line);
 		}
