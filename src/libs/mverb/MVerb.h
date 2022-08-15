@@ -112,28 +112,28 @@ public:
   }
 
   void process(T **inputs, T **outputs, int sampleFrames) {
-    T OneOverSampleFrames = static_cast<T>(1.0f / sampleFrames);
+    const T OneOverSampleFrames = static_cast<T>(1.0f / sampleFrames);
 
-    T MixDelta = (Mix - MixSmooth) * OneOverSampleFrames;
+    const T MixDelta = (Mix - MixSmooth) * OneOverSampleFrames;
 
-    T EarlyLateDelta = (EarlyMix - EarlyLateSmooth) * OneOverSampleFrames;
+    const T EarlyLateDelta = (EarlyMix - EarlyLateSmooth) * OneOverSampleFrames;
 
-    T BandwidthDelta =
+    const T BandwidthDelta =
         static_cast<T>((((BandwidthFreq * 18400.0f) + 100.0f) - BandwidthSmooth) *
                        OneOverSampleFrames);
-    T DampingDelta =
+    const T DampingDelta =
         static_cast<T>((((DampingFreq * 18400.0f) + 100.0f) - DampingSmooth) *
                        OneOverSampleFrames);
-    T PredelayDelta = static_cast<T>(
+    const T PredelayDelta = static_cast<T>(
         ((PreDelayTime * 200 * (SampleRate / 1000)) - PredelaySmooth) *
         OneOverSampleFrames);
 
-    T SizeDelta = static_cast<T>((Size - SizeSmooth) * OneOverSampleFrames);
+    const T SizeDelta = static_cast<T>((Size - SizeSmooth) * OneOverSampleFrames);
 
-    T DecayDelta = static_cast<T>((((0.7995f * Decay) + 0.005f) - DecaySmooth) *
+    const T DecayDelta = static_cast<T>((((0.7995f * Decay) + 0.005f) - DecaySmooth) *
                                   OneOverSampleFrames);
 
-    T DensityDelta = static_cast<T>(
+    const T DensityDelta = static_cast<T>(
         (((0.7995f * Density1) + 0.005f) - DensitySmooth) * OneOverSampleFrames);
 
     for (int i = 0; i < sampleFrames; ++i) {
@@ -174,10 +174,10 @@ public:
       allpassFourTap[0].SetFeedback(Density1);
       allpassFourTap[2].SetFeedback(Density1);
 
-      T bandwidthLeft = bandwidthFilter[0](left);
-      T bandwidthRight = bandwidthFilter[1](right);
+      const T bandwidthLeft = bandwidthFilter[0](left);
+      const T bandwidthRight = bandwidthFilter[1](right);
 
-      T earlyReflectionsL =
+      const T earlyReflectionsL =
           static_cast<T>(earlyReflectionsDelayLine[0](static_cast<T>(
                              bandwidthLeft * 0.5f + bandwidthRight * 0.3f)) +
                          earlyReflectionsDelayLine[0].GetIndex(2) * 0.6f +
@@ -188,7 +188,7 @@ public:
                          earlyReflectionsDelayLine[0].GetIndex(7) * 0.1f +
                          (bandwidthLeft * 0.4f + bandwidthRight * 0.2f) * 0.5f);
 
-      T earlyReflectionsR =
+      const T earlyReflectionsR =
           static_cast<T>(earlyReflectionsDelayLine[1](static_cast<T>(
                              bandwidthLeft * 0.3f + bandwidthRight * 0.5f)) +
                          earlyReflectionsDelayLine[1].GetIndex(2) * 0.6f +
@@ -199,7 +199,7 @@ public:
                          earlyReflectionsDelayLine[1].GetIndex(7) * 0.1f +
                          (bandwidthLeft * 0.2f + bandwidthRight * 0.4f) * 0.5f);
 
-      T predelayMonoInput = predelay((bandwidthRight + bandwidthLeft) * 0.5f);
+      const T predelayMonoInput = predelay((bandwidthRight + bandwidthLeft) * 0.5f);
 
       T smearedInput = predelayMonoInput;
 
@@ -509,7 +509,7 @@ public:
     T bufout;
 
     bufout = buffer[index];
-    T temp = input * -Feedback;
+    const T temp = input * -Feedback;
     output = bufout + temp;
     buffer[index] = input + ((bufout + temp) * Feedback);
 
@@ -563,18 +563,14 @@ public:
     T bufout;
 
     bufout = buffer[index1];
-    T temp = input * -Feedback;
+    const T temp = input * -Feedback;
     output = bufout + temp;
     buffer[index1] = input + ((bufout + temp) * Feedback);
 
-    if (++index1 >= Length)
-      index1 = 0;
-    if (++index2 >= Length)
-      index2 = 0;
-    if (++index3 >= Length)
-      index3 = 0;
-    if (++index4 >= Length)
-      index4 = 0;
+    if (++index1 >= Length) index1 = 0;
+    if (++index2 >= Length) index2 = 0;
+    if (++index3 >= Length) index3 = 0;
+    if (++index4 >= Length) index4 = 0;
 
     return output;
   }
@@ -633,7 +629,7 @@ public:
   }
 
   T operator()(T input) {
-    T output = buffer[index];
+    const T output = buffer[index];
     buffer[index++] = input;
 
     if (index >= Length)
@@ -680,7 +676,7 @@ public:
 
   // get ouput and iterate
   T operator()(T input) {
-    T output = buffer[index1];
+    const T output = buffer[index1];
     buffer[index1++] = input;
 
     if (  index1 >= Length) index1 = 0;
@@ -750,7 +746,7 @@ public:
 
   // get ouput and iterate
   T operator()(T input) {
-    T output = buffer[index1];
+    const T output = buffer[index1];
     buffer[index1++] = input;
 
     if (  index1 >= Length) index1 = 0;
