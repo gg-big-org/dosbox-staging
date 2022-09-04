@@ -79,7 +79,7 @@
 #mesondefine C_FPU_X86
 
 // TODO Define to 1 to use inlined memory functions in cpu core
-#define C_CORE_INLINE 1
+#define C_CORE_inline 1
 
 /* Emulator features
  *

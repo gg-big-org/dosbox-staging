@@ -49,7 +49,7 @@
 #define C_DYNREC 0
 
 /* Enable memory function inlining in */
-#define C_CORE_INLINE 1
+#define C_CORE_inline 1
 
 /* Define to 1 to enable FluidSynth MIDI synthesizer */
 #define C_FLUIDSYNTH 1

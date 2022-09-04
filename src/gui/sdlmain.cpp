@@ -1653,7 +1653,7 @@ Bitu GFX_SetSize(int width,
 	if (sdl.updating)
 		GFX_EndUpdate(nullptr);
 
-	GFX_DisengageRendering();
+	// GFX_DisengageRendering();
 	// The rendering objects are recreated below with new sizes, after which
 	// frame rendering is re-engaged with the output-type specific calls.
 

@@ -18,6 +18,9 @@
 
 
 #include "dosbox.h"
+
+#include <cassert>
+
 #include "inout.h"
 #include "mem.h"
 #include "pci_bus.h"
@@ -25,7 +28,7 @@
 #include "debug.h"
 #include "callback.h"
 #include "regs.h"
-
+#include "support.h"
 
 #if defined(PCI_FUNCTIONALITY_ENABLED)
 
@@ -117,7 +120,7 @@ static void write_pci(io_port_t port, io_val_t value, io_width_t width)
 	}
 }
 
-static uint32_t read_pci_addr(io_port_t port, io_width_t))
+static uint32_t read_pci_addr(io_port_t port, io_width_t)
 {
 	LOG(LOG_PCI, LOG_NORMAL)("Read PCI address -> %x", pci_caddress);
 	return pci_caddress;
@@ -469,7 +472,7 @@ void PCI_AddDevice(PCI_Device* dev) {
 	}
 }
 
-Bit8u PCI_GetCFGData(Bits pci_id, Bits pci_subfunction, Bit8u regnum) {
+uint8_t PCI_GetCFGData(Bits pci_id, Bits pci_subfunction, uint8_t regnum) {
 	return pci_cfg_data[pci_id][pci_subfunction][regnum];
 }
 

@@ -69,6 +69,7 @@ libhardware_sources = files(
     'vga_seq.cpp',
     'vga_tseng.cpp',
     'vga_xga.cpp',
+    'voodoo.cpp',
 )
 
 libhardware = static_library(

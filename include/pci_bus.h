@@ -86,7 +86,7 @@ RealPt PCI_GetPModeInterface(void);
 
 void PCI_AddDevice(PCI_Device* dev);
 
-Bit8u PCI_GetCFGData(Bits pci_id, Bits pci_subfunction, Bit8u regnum);
+uint8_t PCI_GetCFGData(Bits pci_id, Bits pci_subfunction, uint8_t regnum);
 
 #endif
 
