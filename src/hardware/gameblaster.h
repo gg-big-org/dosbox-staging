@@ -38,29 +38,79 @@
 #include "mame/saa1099.h"
 #include "../libs/residfp/resample/TwoPassSincResampler.h"
 
-class GameBlaster {
+constexpr auto saa1099_chip_clock   = 14318180 / 2;
+constexpr auto saa1099_rate_divisor = 10;
+
+class Saa1099 {
 public:
-	void Open(const int port_choice, const std::string &card_choice,
-	          const std::string &filter_choice);
+	Saa1099(const char *name) : chip_name(name)
+	{
+		assert(chip_name);
+	}
+	Saa1099()                           = delete;
+	Saa1099(const Saa1099 &)            = delete;
+	Saa1099 &operator=(const Saa1099 &) = delete;
+
+	void Open(const io_port_t port, const std::string &filter_choice);
 
 	void Close();
-	~GameBlaster() { Close(); }
+	~Saa1099()
+	{
+		Close();
+	}
 
-private:
 	// Audio rendering
 	bool MaybeRenderFrame(AudioFrame &frame);
 	std::vector<int16_t> GetFrame();
 	void AudioCallback(const uint16_t requested_frames);
 	void RenderUpToNow();
 
-	// IO callbacks to the left SAA1099 device
-	void WriteDataToLeftDevice(io_port_t port, io_val_t value, io_width_t width);
-	void WriteControlToLeftDevice(io_port_t port, io_val_t value, io_width_t width);
+	// IO callback
+	void WriteData(io_port_t port, io_val_t value, io_width_t width);
+	void WriteControl(io_port_t port, io_val_t value, io_width_t width);
 
-	// IO callbacks to the right SAA1099 device
-	void WriteDataToRightDevice(io_port_t port, io_val_t value, io_width_t width);
-	void WriteControlToRightDevice(io_port_t port, io_val_t value, io_width_t width);
+	uint8_t ReadControl(const io_port_t, const io_width_t);
 
+private:
+	// Managed objects
+	mixer_channel_t channel = nullptr;
+
+	IO_WriteHandleObject write_handlers[2] = {};
+	IO_ReadHandleObject read_handler       = {};
+
+	std::unique_ptr<saa1099_device> device                       = {};
+	std::unique_ptr<reSIDfp::TwoPassSincResampler> resamplers[2] = {};
+
+	std::queue<AudioFrame> fifo = {};
+
+	// Static rate-related configuration
+	static constexpr auto ms_per_render = millis_in_second /
+	                                      (saa1099_chip_clock /
+	                                       saa1099_rate_divisor);
+
+	// Runtime state
+	std::array<int16_t, 2> buf = {}; // left and right
+
+	int16_t *p_buf[2] = {&buf[0], &buf[1]};
+
+	double last_rendered_ms = 0;
+	uint8_t control_cmd     = 0;
+	const char *chip_name   = nullptr;
+	bool is_open            = false;
+};
+
+class GameBlaster {
+public:
+	void Open(const int port_choice, const std::string &card_choice,
+	          const std::string &filter_choice);
+
+	void Close();
+	~GameBlaster()
+	{
+		Close();
+	}
+
+private:
 	// IO callbacks to the GameBlaster detection chip
 	void WriteToDetectionPort(io_port_t port, io_val_t value, io_width_t width);
 	uint8_t ReadFromDetectionPort(io_port_t port, io_width_t width) const;
@@ -68,26 +118,12 @@ private:
 	const char *CardName() const;
 
 	// Managed objects
-	mixer_channel_t channel = nullptr;
+	Saa1099 saa1099[2] = {"SAA1099_0", "SAA1099_1"};
 
-	IO_WriteHandleObject write_handlers[4]           = {};
 	IO_WriteHandleObject write_handler_for_detection = {};
 	IO_ReadHandleObject read_handler_for_detection   = {};
 
-	std::unique_ptr<saa1099_device> devices[2]                   = {};
-	std::unique_ptr<reSIDfp::TwoPassSincResampler> resamplers[2] = {};
-
-	std::queue<AudioFrame> fifo = {};
-
-	// Static rate-related configuration
-	static constexpr auto chip_clock     = 14318180 / 2;
-	static constexpr auto render_divisor = 32;
-	static constexpr auto render_rate_hz = ceil_sdivide(chip_clock,
-	                                                    render_divisor);
-	static constexpr auto ms_per_render  = millis_in_second / render_rate_hz;
-
 	// Runtime states
-	double last_rendered_ms        = 0;
 	io_port_t base_port            = 0;
 	bool is_standalone_gameblaster = false;
 	bool is_open                   = false;
