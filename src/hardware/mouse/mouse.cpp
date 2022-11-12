@@ -285,12 +285,11 @@ static void update_state() // updates whole 'state' structure, except cursor vis
 		state.hint_id = MouseHint::ReleasedHotkeyAnyButton;
 	else if (state.should_capture_on_middle)
 		state.hint_id = state.is_seamless
-	                    ? MouseHint::SeamlessHotkeyMiddle
-	                    : MouseHint::ReleasedHotkeyMiddle;
+		                      ? MouseHint::SeamlessHotkeyMiddle
+		                      : MouseHint::ReleasedHotkeyMiddle;
 	else
-		state.hint_id = state.is_seamless
-	                    ? MouseHint::SeamlessHotkey
-	                    : MouseHint::ReleasedHotkey;
+		state.hint_id = state.is_seamless ? MouseHint::SeamlessHotkey
+		                                  : MouseHint::ReleasedHotkey;
 
 	// Apply calculated settings if changed or if this is the first run
 	if (first_time || old_is_captured != state.is_captured)
