@@ -292,10 +292,7 @@ static inline uint16_t long2para(uint32_t size) {
 #define DOSERR_FILE_ALREADY_EXISTS 80
 
 /* Wait/check user input */
-enum class UserDecision { Cancel, Continue, Next };
 bool DOS_IsCancelRequest();
-UserDecision DOS_WaitForCancelContinue();
-UserDecision DOS_WaitForCancelContinueNext();
 
 /* Macros SSET_* and SGET_* are used to safely access fields in memory-mapped
  * DOS structures represented via classes inheriting from MemStruct class.

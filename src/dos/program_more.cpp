@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <stdexcept>
 
 CHECK_NARROWING();
 
@@ -60,15 +61,71 @@ bool MORE::ParseCommandLine(MoreOutputFiles &output)
 	cmd->FillVector(params);
 
 	// Check if specified tabulation size
-	if (!params.empty()) {
-		const auto &param = params[0];
-		if ((starts_with("/t", param) || starts_with("/T", param)) &&
-		    (param.length() == 3) && (param.back() >= '1') &&
-		    (param.back() <= '9')) {
-			// FreeDOS extension - custom TAB size
-			output.SetTabSize(static_cast<uint8_t>(param.back() - '0'));
+	while (!params.empty()) {
+		auto is_option_extended = [](const std::string& param) {
+			return param == "/e" || param == "/E";
+		};
+		auto is_option_clear = [](const std::string& param) {
+			return param == "/c" || param == "/C";
+		};
+		auto is_option_squish = [](const std::string& param) {
+			return param == "/s" || param == "/S";
+		};
+		auto is_option_start_line = [](const std::string& param) {
+			if ((param.length() < 2) || (param[0] != '+')) {
+				return false;
+			}
+			for (size_t i = 1; i < param.length(); ++i) {
+				if (!std::isdigit(param[i])) {
+					return false;
+				}
+			}
+			return true;
+		};
+		auto is_option_tab_size = [](const std::string& param) {
+			return (param.length() == 3) &&
+			       (starts_with("/t", param) || starts_with("/T", param)) &&
+			       (param.back() >= '1') && (param.back() <= '9');
+		};
+
+		const auto& param = params[0];
+		if (is_option_extended(param)) {
+			// Windows extended mode; silently ignore this, as
+			// (like in FreeDOS) extended user prompt functionality
+			// is always enabled
 			params.erase(params.begin());
+			continue;
 		}
+		if (is_option_clear(param)) {
+			output.SetOptionClear(true);
+			params.erase(params.begin());
+			continue;
+		}
+		if (is_option_squish(param)) {
+			output.SetOptionSquish(true);
+			params.erase(params.begin());
+			continue;
+		}
+		if (is_option_start_line(param)) {
+			int32_t line_num = 0;
+			try {
+				line_num = std::stoi(param);
+			} catch (...) {
+				result_errorcode = DOSERR_FUNCTION_NUMBER_INVALID;
+				WriteOut(MSG_Get("SHELL_ILLEGAL_SWITCH"), param.c_str());
+				return false;
+			}
+			output.SetOptionStartLine(static_cast<uint32_t>(line_num));
+			params.erase(params.begin());
+			continue;
+		}
+		if (is_option_tab_size(param)) {
+			// FreeDOS / modern Windows extension - custom TAB size
+			output.SetOptionTabSize(static_cast<uint8_t>(param.back() - '0'));
+			params.erase(params.begin());
+			continue;
+		}
+		break;
 	}
 
 	// Make sure no other switches are supplied
@@ -159,19 +216,31 @@ void MORE::AddMessages()
 	        "Display command output or text file one screen at a time.\n"
 	        "\n"
 	        "Usage:\n"
-	        "  [color=cyan]COMMAND[reset] | [color=green]more[reset] [/t[color=white]n[reset]]\n"
-	        "  [color=green]more[reset] [/t[color=white]n[reset]] < [color=cyan]FILE[reset]\n"
-	        "  [color=green]more[reset] [/t[color=white]n[reset]] [color=cyan]PATTERN[reset] [[color=cyan]PATTERN[reset] ...]\n"
+	        "  [color=cyan]COMMAND[reset] | [color=green]more[reset] [/c] [/e] [[reset]/s] [/t[color=white]n[reset]] [+[color=white]nnn[reset]]\n"
+	        "  [color=green]more[reset] [/c] [/e] [[reset]/s] [/t[color=white]n[reset]] [+[color=white]nnn[reset]] < [color=cyan]FILE[reset]\n"
+	        "  [color=green]more[reset] [/c] [/e] [[reset]/s] [/t[color=white]n[reset]] [+[color=white]nnn[reset]] [color=cyan]PATTERN[reset] [[color=cyan]PATTERN[reset] ...]\n"
 	        "\n"
 	        "Where:\n"
 	        "  [color=cyan]COMMAND[reset] is the command to display the output of.\n"
 	        "  [color=cyan]FILE[reset]    is an exact name of the file to display, optionally with a path.\n"
 	        "  [color=cyan]PATTERN[reset] is either a path to a single file or a path with wildcards,\n"
 	        "          which are the asterisk (*) and the question mark (?).\n"
-	        "  [color=white]n[reset]       is the tab size, 1-9, default is 8.\n"
+	        "  /c      clears the screen before each file.\n"
+	        "  /e      ignored, just for syntax compatibility with modern Windows NT.\n"
+	        "  /s      squishes multiple empty lines into one.\n"
+	        "  /t[color=white]n[reset]     specifies the tab size, 1-9, default is 8.\n"
+	        "  +[color=white]nnn[reset]    line number to start the first file from.\n"
 	        "\n"
 	        "Notes:\n"
 	        "  This command is only for viewing text files, not binary files.\n"
+	        "  The following hotkeys are supported:\n"
+	        "  [color=yellow]Space[reset]          to show the next screen.\n"
+	        "  [color=yellow]Enter[reset]          to show the next line.\n"
+	        "  [color=yellow]N[reset] or [color=yellow]F[reset]         to skip to the next file.\n"
+	        "  [color=yellow]=[reset]              to display the current line number.\n"
+	        "  [color=yellow]Q[reset], [color=yellow]Esc[reset], [color=yellow]Ctrl+C[reset] to terminate the command.\n"
+	        "  Also, the [color=yellow]Ctrl+C[reset] can be used to terminate the command reading data from the\n"
+	        "  keyboard input, like when [color=green]more[reset] is executed without any arguments.\n"
 	        "\n"
 	        "Examples:\n"
 	        "  [color=cyan]dir /on[reset] | [color=green]more[reset]             ; displays sorted directory one screen at a time\n"
@@ -183,6 +252,7 @@ void MORE::AddMessages()
 	MSG_Add("PROGRAM_MORE_NEW_DEVICE",    "[reset][color=light-yellow]--- device %s ---[reset]");
 	MSG_Add("PROGRAM_MORE_PROMPT_SINGLE", "[reset][color=light-yellow]--- press SPACE for more ---[reset]");
 	MSG_Add("PROGRAM_MORE_PROMPT_MULTI",  "[reset][color=light-yellow]--- press SPACE for more, N for next file ---[reset]");
+	MSG_Add("PROGRAM_MORE_PROMPT_LINE",   "[reset][color=light-yellow]--- line %u ---[reset]");
 	MSG_Add("PROGRAM_MORE_OPEN_ERROR",    "[reset][color=red]--- could not open %s ---[reset]");
 	MSG_Add("PROGRAM_MORE_TERMINATE",     "[reset][color=light-yellow](terminated)[reset]");
 	MSG_Add("PROGRAM_MORE_NEXT_FILE",     "[reset][color=light-yellow](next file)[reset]");

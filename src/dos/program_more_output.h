@@ -29,22 +29,35 @@
 // Base class, only for internal usage
 // ***************************************************************************
 
+
 class MoreOutputBase {
 public:
 	MoreOutputBase(Program &program);
 	virtual ~MoreOutputBase() = default;
 
-	void SetTabSize(const uint8_t new_tab_size);
+	void SetOptionClear(const bool enabled);
+	void SetOptionSquish(const bool enabled);
+	void SetOptionStartLine(const uint32_t line_num);
+	void SetOptionTabSize(const uint8_t new_tab_size);
 
 	virtual void Display() = 0;
 
 protected:
+	enum class UserDecision { 
+		Cancel,
+		More,
+		MoreOneLine,
+		NextFile,
+		SwitchPrompt
+	};
+
 	// Get cursor position from BIOS
 	static uint8_t GetCursorColumn();
 	static uint8_t GetCursorRow();
 
 	uint16_t GetMaxLines() const;
 	uint16_t GetMaxColumns() const;
+	void ClearScreenIfRequested();
 
 	void PrepareInternals();
 	UserDecision DisplaySingleStream();
@@ -66,11 +79,13 @@ protected:
 	State state = State::Normal;
 
 	uint16_t column_counter = 0;
-	// how many lines printed out since last user prompt
-	uint16_t line_counter = 0;
+	// How many lines printed out since last user prompt / start of stream
+	uint16_t screen_line_counter = 0;
+	uint32_t stream_line_counter = 0;
 
 	bool is_output_redirected = false;
-	bool was_prompt_recently  = false; // if next user prompt can be skipped
+	bool should_skip_prompt   = false; // if next user prompt can be skipped
+	bool should_force_prompt  = false; // if prompt should be forced after the next line
 	bool has_multiple_files   = false; // if more than 1 file has to be displayed
 	bool should_end_on_ctrl_c = false; // reaction on CTRL+C in the input
 	bool should_print_ctrl_c  = false; // if Ctrl+C on input should print '^C'
@@ -93,12 +108,21 @@ private:
 
 	bool GetCharacter(char& code, bool& is_last_character);
 
-	uint16_t max_lines   = 0; // max lines to display between user prompts
-	uint16_t max_columns = 0;
+	UserDecision WaitForCancelContinue();
+	UserDecision WaitForCancelContinueNext();
 
-	uint8_t tab_size       = 8; // how many spaces to print for a TAB
-	uint8_t tabs_remaining = 0; // how many spaces still to be printed for the current TAB
-	bool    is_tab_last    = false;
+	uint16_t max_lines      = 0; // max lines to display between user prompts
+	uint16_t max_columns    = 0;
+
+	bool has_option_clear   = false; // true = clear screen at start of each stream
+	bool has_option_squish  = false; // XXX use it
+	uint32_t start_line_num = 0;     // XXX use it
+
+	uint8_t tab_size        = 8; // how many spaces to print for a TAB
+	uint8_t tabs_remaining  = 0; // how many spaces still to be printed for the current TAB
+	bool    is_tab_last     = false;
+
+	char last_fetched_code  = 0; // code of previously fetched character, or 0
 };
 
 // ***************************************************************************

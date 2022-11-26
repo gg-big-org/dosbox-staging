@@ -39,6 +39,7 @@ constexpr char code_cr     = 0x0d; // carriage return
 constexpr char code_esc    = 0x1b;
 constexpr char code_del    = 0x7f;
 
+// ANSI control sequences
 static const std::string ansi_clear_screen = "\033[2J";
 
 // ***************************************************************************
@@ -57,7 +58,22 @@ MoreOutputBase::MoreOutputBase(Program &program) : program(program)
 	max_lines = static_cast<uint16_t>(max_lines - 1);
 }
 
-void MoreOutputBase::SetTabSize(const uint8_t new_tab_size)
+void MoreOutputBase::SetOptionClear(const bool enabled)
+{
+	has_option_clear = enabled;
+}
+
+void MoreOutputBase::SetOptionSquish(const bool enabled)
+{
+	has_option_squish = enabled;
+}
+
+void MoreOutputBase::SetOptionStartLine(const uint32_t line_num)
+{
+	start_line_num = line_num;
+}
+
+void MoreOutputBase::SetOptionTabSize(const uint8_t new_tab_size)
 {
 	assert(new_tab_size > 0);
 	tab_size = new_tab_size;
@@ -75,19 +91,20 @@ uint16_t MoreOutputBase::GetMaxColumns() const
 
 void MoreOutputBase::PrepareInternals()
 {
-	column_counter = 0;
-	line_counter   = 0;
+	column_counter      = 0;
+	screen_line_counter = 0;
 
 	is_output_redirected = false;
 	has_multiple_files   = false;
 	should_end_on_ctrl_c = false;
 	should_print_ctrl_c  = false;
-	was_prompt_recently  = false;
+	should_skip_prompt   = false;
+	should_force_prompt  = false;
 
 	tabs_remaining = 0;
 }
 
-UserDecision MoreOutputBase::DisplaySingleStream()
+MoreOutputBase::UserDecision MoreOutputBase::DisplaySingleStream() // XXX add squish mode support
 {
 	state = State::Normal;
 
@@ -97,10 +114,12 @@ UserDecision MoreOutputBase::DisplaySingleStream()
 	bool is_state_new_line = false;
 
 	auto previous_column = GetCursorColumn();
-	auto decision        = UserDecision::Next;
+	auto decision        = UserDecision::NextFile;
 
-	tabs_remaining      = 0;
-	was_prompt_recently = false;
+	stream_line_counter  = 0;
+	last_fetched_code    = 0;
+	tabs_remaining       = 0;
+	should_skip_prompt   = false;
 
 	while (true) {
 		if (shutdown_requested) {
@@ -112,7 +131,7 @@ UserDecision MoreOutputBase::DisplaySingleStream()
 		char code = 0;
 		bool is_last_character = false;
 		if (!GetCharacter(code, is_last_character)) {
-			decision = UserDecision::Next; // end of current file
+			decision = UserDecision::NextFile; // end of current file
 			break;
 		}
 
@@ -146,8 +165,9 @@ UserDecision MoreOutputBase::DisplaySingleStream()
 
 		is_state_ansi_end = (state == State::AnsiEscEnd) ||
 		                    (state == State::AnsiSciEnd);
-		is_state_ansi = (state == State::AnsiEsc) ||
-		                (state == State::AnsiSci) || is_state_ansi_end;
+		is_state_ansi     = (state == State::AnsiEsc) ||
+		                    (state == State::AnsiSci) ||
+		                    is_state_ansi_end;
 		is_state_new_line = (state == State::NewLineCR) ||
 		                    (state == State::NewLineLF);
 
@@ -160,8 +180,8 @@ UserDecision MoreOutputBase::DisplaySingleStream()
 
 		// A trick to make it more resistant to ANSI cursor movements
 		const auto previous_row = GetCursorRow();
-		if (line_counter > previous_row) {
-			line_counter = previous_row;
+		if (screen_line_counter > previous_row) {
+			screen_line_counter = previous_row;
 		}
 
 		// Print character, handle ANSI sequences
@@ -173,8 +193,8 @@ UserDecision MoreOutputBase::DisplaySingleStream()
 			++column_counter;
 		} else if (is_state_ansi_end) {
 			if (ansi_code == ansi_clear_screen) {
-				column_counter = 0;
-				line_counter   = 0;
+				column_counter      = 0;
+				screen_line_counter = 0;
 			}
 			// TODO: consider handling also other ANSI control codes
 			ansi_code.clear();
@@ -194,7 +214,12 @@ UserDecision MoreOutputBase::DisplaySingleStream()
 			}
 		}
 		if (!is_state_ansi && (current_column == previous_column) &&
-		    (code != code_del) && (code >= ' ' || code < 0)) {
+#if (CHAR_MIN == 0) // 'char' is unsigned
+			(code >= ' ') &&
+#else // 'char' is signed
+			(code >= ' ' || code < 0) &&
+#endif
+		    (code != code_del)) {
 			// Alphanumeric character outside of ANSI sequence
 			// always changes the current column - if not, the
 			// output must have been redirected
@@ -217,25 +242,26 @@ UserDecision MoreOutputBase::DisplaySingleStream()
 		// Update new line counter, decide if pause needed
 		if (is_state_new_line) {
 			column_counter = 0;
-			++line_counter;
+			++screen_line_counter;
 		} else {
-			was_prompt_recently = false;
+			should_skip_prompt = false;
 		}
 		if (is_last_character && state != State::LineOverflow) {
 			// Skip further processing (including possible user
 			// prompt) if we know no data is left and we haven't
 			// switched to the new line due to overflow
-			decision = UserDecision::Next;
+			decision = UserDecision::NextFile;
 			break;
 		}
-		if (line_counter < max_lines) {
+		if ((screen_line_counter < max_lines) &&
+			!(screen_line_counter > 1 && should_force_prompt)) {
 			continue;
 		}
 
 		// New line occured just enough times for a pause
 		decision = PromptUser();
 		if (decision == UserDecision::Cancel ||
-		    decision == UserDecision::Next) {
+		    decision == UserDecision::NextFile) {
 			break;
 		}
 	}
@@ -243,21 +269,51 @@ UserDecision MoreOutputBase::DisplaySingleStream()
 	if ((!is_output_redirected && GetCursorColumn()) ||
 	    (is_output_redirected && !is_state_new_line)) {
 		WriteOut("\n");
-		++line_counter;
+		++screen_line_counter;
 	}
 
 	return decision;
 }
 
-UserDecision MoreOutputBase::PromptUser()
+void MoreOutputBase::ClearScreenIfRequested()
 {
-	was_prompt_recently = true;
-	line_counter = 0;
+	if (has_option_clear) {
+		WriteOut(ansi_clear_screen.c_str());
+		screen_line_counter = 0;
+	}
+}
+
+MoreOutputBase::UserDecision MoreOutputBase::PromptUser()
+{
+	bool prompt_type_line_num = false;
+	auto display_prompt = [this](const bool prompt_type_line_num) {
+		if (prompt_type_line_num) {
+			// XXX does not work correctly if this was last line of the file
+			WriteOut(MSG_Get("PROGRAM_MORE_PROMPT_LINE"),
+			                 stream_line_counter + 1);
+		} else if (has_multiple_files) {
+			WriteOut(MSG_Get("PROGRAM_MORE_PROMPT_MULTI"));
+		} else {
+			WriteOut(MSG_Get("PROGRAM_MORE_PROMPT_SINGLE"));
+		}
+	};
+
+	auto erase_prompt = [this]() {
+		WriteOut("\033[M"); // clear line
+		auto counter = GetCursorColumn();
+		while (counter--) {
+			WriteOut("\033[D"); // cursor one position back
+		}
+	};
+
+	should_skip_prompt  = true;
+	should_force_prompt = false;
 
 	if (is_output_redirected) {
 		// Don't ask user for anything if command
 		// output is redirected, always continue
-		return UserDecision::Continue;
+		screen_line_counter = 0;
+		return UserDecision::More;
 	}
 
 	if (GetCursorColumn()) {
@@ -265,11 +321,7 @@ UserDecision MoreOutputBase::PromptUser()
 	}
 
 	const auto column_start = GetCursorColumn();
-	if (has_multiple_files) {
-		WriteOut(MSG_Get("PROGRAM_MORE_PROMPT_MULTI"));
-	} else {
-		WriteOut(MSG_Get("PROGRAM_MORE_PROMPT_SINGLE"));
-	}
+	display_prompt(prompt_type_line_num);
 	const auto column_end = GetCursorColumn();
 
 	if (column_start == column_end) {
@@ -281,33 +333,97 @@ UserDecision MoreOutputBase::PromptUser()
 		// argument) it will only be detected here
 		WriteOut("\n");
 		is_output_redirected = true;
-		return UserDecision::Continue;
+		screen_line_counter = 0;
+		return UserDecision::More;
 	}
 
+	// Get user decision
 	auto decision = UserDecision::Cancel;
+	while (true) {
+		if (has_multiple_files) {
+			decision = WaitForCancelContinueNext();
+		} else {
+			decision = WaitForCancelContinue();
+		}
 
-	if (has_multiple_files) {
-		decision = DOS_WaitForCancelContinueNext();
-	} else {
-		decision = DOS_WaitForCancelContinue();
+		if (decision != UserDecision::SwitchPrompt) {
+			break;
+		}
+
+		// User decided to switch the prompt
+		prompt_type_line_num = !prompt_type_line_num;
+		erase_prompt();
+		display_prompt(prompt_type_line_num);
 	}
 
 	if (decision == UserDecision::Cancel) {
 		WriteOut(" ");
 		WriteOut(MSG_Get("PROGRAM_MORE_TERMINATE"));
 		WriteOut("\n");
-		++line_counter;
-	} else if (decision == UserDecision::Next) {
+		screen_line_counter = 1;
+	} else if (decision == UserDecision::NextFile) {
 		WriteOut(" ");
 		WriteOut(MSG_Get("PROGRAM_MORE_NEXT_FILE"));
 		WriteOut("\n");
-		++line_counter;
+		screen_line_counter = 1;
 	} else {
-		// We are going to continue - erase the prompt
-		WriteOut("\033[M"); // clear line
-		auto counter = GetCursorColumn();
-		while (counter--) {
-			WriteOut("\033[D"); // cursor one position back
+		erase_prompt();
+		screen_line_counter = 0;
+		if (decision == UserDecision::MoreOneLine) {
+			should_skip_prompt  = false;
+			should_force_prompt = true;
+		}
+	}
+
+	return decision;
+}
+
+MoreOutputBase::UserDecision MoreOutputBase::WaitForCancelContinue()
+{
+	auto decision = UserDecision::NextFile;
+	while (decision == UserDecision::NextFile)
+		decision = WaitForCancelContinueNext();
+
+	return decision;
+}
+
+MoreOutputBase::UserDecision MoreOutputBase::WaitForCancelContinueNext()
+{
+	auto decision = UserDecision::Cancel;
+	while (!shutdown_requested) {
+		CALLBACK_Idle();
+
+		// Try to read the key
+		uint16_t count = 1;
+		uint8_t code   = 0;
+		DOS_ReadFile(STDIN, &code, &count);
+
+		if (shutdown_requested || count == 0 ||
+		    code == 'q' || code == 'Q' ||
+		    code == code_ctrl_c || code == code_esc) {
+			decision = UserDecision::Cancel;
+			break;
+		}
+
+		if (code == code_cr) {
+			decision = UserDecision::MoreOneLine;
+			break;
+		}
+
+		if (code == ' ') {
+			decision = UserDecision::More;
+			break;
+		}
+
+		if (code == '=') {
+			decision = UserDecision::SwitchPrompt;
+			break;
+		}
+
+		if (code == 'n' || code == 'N' || // FreeDOS hotkey
+			code == 'f' || code == 'F') { // Windows hotkey
+			decision = UserDecision::NextFile;
+			break;
 		}
 	}
 
@@ -334,6 +450,14 @@ bool MoreOutputBase::GetCharacter(char& code, bool& is_last_character)
 				}
 				return false; // end by CTRL+C
 			}
+
+			// Update counter of lines in the input stream
+			if ((last_fetched_code != code_lf && code == code_cr) ||
+				(last_fetched_code != code_cr && code == code_lf)) {
+				++stream_line_counter;
+			}
+			last_fetched_code = code;
+			// XXX stream_line_counter should reach start_line_num
 
 			// Skip one CR/LF characters for certain states
 			if (code == code_cr && should_skip_cr) {
@@ -478,21 +602,25 @@ void MoreOutputFiles::DisplayInputStream()
 	// Since this CAN be STDIN input (there is no way to check),
 	// CTRL+C shall quit
 	should_end_on_ctrl_c = true;
+	ClearScreenIfRequested();
 	DisplaySingleStream();
 }
 
 void MoreOutputFiles::DisplayInputFiles()
 {
-	UserDecision decision = UserDecision::Continue;
+	UserDecision decision = UserDecision::More;
 	WriteOut("\n");
 
 	bool first = true;
 	for (const auto &input_file : input_files) {
-		if (!first && !was_prompt_recently &&
+		// XXX consider checking should_force_prompt here
+		if (!first && !should_skip_prompt &&
 		    UserDecision::Cancel == (decision = PromptUser())) {
 			break;
 		}
+
 		first = false;
+		ClearScreenIfRequested();
 
 		// Print new line and detect command output
 		// redirection; has to be called after printing
@@ -515,7 +643,7 @@ void MoreOutputFiles::DisplayInputFiles()
 			WriteOut(MSG_Get("PROGRAM_MORE_OPEN_ERROR"),
 			         short_path.c_str());
 			new_line_and_detect_redirect();
-			++line_counter;
+			++screen_line_counter;
 			continue;
 		}
 
@@ -532,7 +660,7 @@ void MoreOutputFiles::DisplayInputFiles()
 		}
 
 		new_line_and_detect_redirect();
-		++line_counter;
+		++screen_line_counter;
 
 		// If input from a device, CTRL+C shall quit
 		should_end_on_ctrl_c = input_file.is_device;
@@ -547,9 +675,9 @@ void MoreOutputFiles::DisplayInputFiles()
 	// End message and command prompt is going to appear; ensure the
 	// scrolling won't make top lines disappear before user reads them
 	const int free_rows_threshold = 2;
-	if (!was_prompt_recently &&
-		GetMaxLines() - line_counter < free_rows_threshold) {
-		decision = PromptUser();
+	if (!should_skip_prompt &&
+		GetMaxLines() - screen_line_counter < free_rows_threshold) {
+		decision = PromptUser(); 
 	}
 
 	if (decision != UserDecision::Cancel) {
@@ -626,6 +754,7 @@ void MoreOutputStrings::Display()
 	}
 
 	WriteOut("\n");
+	ClearScreenIfRequested();
 	DisplaySingleStream();
 
 	input_strings.clear();
