@@ -81,6 +81,12 @@ static float counts_rate = 0.0f; // 1.0 is 4 counts per mm
 // PS/2 hardware mouse implementation
 // ***************************************************************************
 
+void MOUSEPS2_PortWrite(const uint8_t byte)
+{
+	// XXX implement this
+	LOG_ERR("XXX MOUSEPS2_PortWrite, 0x%02x", (int) byte);
+}
+
 void MOUSEPS2_UpdateButtonSquish()
 {
 	// - if VMware compatible driver is enabled, never try to report
