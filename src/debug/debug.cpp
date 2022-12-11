@@ -58,7 +58,8 @@ int old_cursor_state;
 // Forwards
 static void DrawCode(void);
 static void DEBUG_RaiseTimerIrq(void);
-static void DisassembleMemory(Bit16u seg, Bit32u ofs1, Bit32u num, char* filename);
+static void DisassembleMemory(uint16_t seg, uint32_t ofs1, uint32_t num,
+                              char* filename);
 static void SaveMemory(uint16_t seg, uint32_t ofs1, uint32_t num);
 static void SaveMemoryBin(uint16_t seg, uint32_t ofs1, uint32_t num);
 static void LogMCBS(void);
@@ -91,17 +92,15 @@ public:
 };
 #endif
 
-#ifndef MAXCMDLEN
-#define MAXCMDLEN 254
-#endif
-
+#	ifndef MAXCMDLEN
+#		define MAXCMDLEN 254
+#	endif
 
 class DEBUG;
 
 DEBUG*	pDebugcom	= 0;
 bool	exitLoop	= false;
-std::string	autoexec  = "";
-
+std::string autoexec    = "";
 
 // Heavy Debugging Vars for logging
 #if C_HEAVY_DEBUG
@@ -340,8 +339,7 @@ public:
 	static bool				DeleteByIndex		(uint16_t index);
 	static void				DeleteAll			(void);
 	static void				ShowList			(void);
-	static void				SaveList			(void);
-
+	static void SaveList(void);
 
 private:
 	EBreakpoint type = {};
@@ -666,7 +664,7 @@ void CBreakpoint::SaveList(void)
 	}
 
 	const char* filename = "BPLIST.TXT";
-	FILE* f = fopen(filename,"wb");
+	FILE* f              = fopen(filename, "wb");
 	if (!f) {
 		DEBUG_ShowMsg("DEBUG: Saving breakpoints failed.\n");
 		return;
@@ -677,28 +675,43 @@ void CBreakpoint::SaveList(void)
 	for (i = BPoints.begin(); i != BPoints.end(); ++i) {
 		CBreakpoint* bp = (*i);
 		if (bp->GetType() == BKPNT_PHYSICAL) {
-			fprintf(f,"BP %04X:%04X\n",bp->GetSegment(),bp->GetOffset());
-		}
-		else if (bp->GetType() == BKPNT_INTERRUPT) {
-			if (bp->GetValue() == BPINT_ALL) fprintf(f,"BPINT %02X\n",bp->GetIntNr());
-			else if (bp->GetOther() == BPINT_ALL) fprintf(f,"BPINT %02X AH=%02X\n",bp->GetIntNr(),bp->GetValue());
-			else fprintf(f,"BPINT %02X AH=%02X AL=%02X\n",bp->GetIntNr(),bp->GetValue(),bp->GetOther());
-		}
-		else if (bp->GetType() == BKPNT_MEMORY) {
-			fprintf(f,"BPMEM %04X:%04X (%02X)\n",bp->GetSegment(),bp->GetOffset(),bp->GetValue());
-		}
-		else if (bp->GetType() == BKPNT_MEMORY_PROT) {
-			fprintf(f,"BPPM %04X:%08X (%02X)\n",bp->GetSegment(),bp->GetOffset(),bp->GetValue());
-		}
-		else if (bp->GetType() == BKPNT_MEMORY_LINEAR) {
-			fprintf(f,"BPLM %08X (%02X)\n",bp->GetOffset(),bp->GetValue());
+			fprintf(f, "BP %04X:%04X\n", bp->GetSegment(), bp->GetOffset());
+		} else if (bp->GetType() == BKPNT_INTERRUPT) {
+			if (bp->GetValue() == BPINT_ALL) {
+				fprintf(f, "BPINT %02X\n", bp->GetIntNr());
+			} else if (bp->GetOther() == BPINT_ALL) {
+				fprintf(f,
+				        "BPINT %02X AH=%02X\n",
+				        bp->GetIntNr(),
+				        bp->GetValue());
+			} else {
+				fprintf(f,
+				        "BPINT %02X AH=%02X AL=%02X\n",
+				        bp->GetIntNr(),
+				        bp->GetValue(),
+				        bp->GetOther());
+			}
+		} else if (bp->GetType() == BKPNT_MEMORY) {
+			fprintf(f,
+			        "BPMEM %04X:%04X (%02X)\n",
+			        bp->GetSegment(),
+			        bp->GetOffset(),
+			        bp->GetValue());
+		} else if (bp->GetType() == BKPNT_MEMORY_PROT) {
+			fprintf(f,
+			        "BPPM %04X:%08X (%02X)\n",
+			        bp->GetSegment(),
+			        bp->GetOffset(),
+			        bp->GetValue());
+		} else if (bp->GetType() == BKPNT_MEMORY_LINEAR) {
+			fprintf(f, "BPLM %08X (%02X)\n", bp->GetOffset(), bp->GetValue());
 		};
 
 		nr++;
 	}
 
 	fclose(f);
-	DEBUG_ShowMsg("DEBUG: Breakpoints saved to %s.\n",filename);
+	DEBUG_ShowMsg("DEBUG: Breakpoints saved to %s.\n", filename);
 };
 
 bool DEBUG_Breakpoint(void)
@@ -1061,7 +1074,32 @@ bool ChangeRegister(char* str)
 	return true;
 }
 
-bool ParseCommand(char* str) {
+static bool run_command_file(const char* filename)
+{
+#	define DEBUG_COMMAND_FILE_COMMENT ";"
+	ifstream in(filename);
+	if (!in) {
+		return false;
+	}
+
+	char* pch;
+	char c[MAXCMDLEN + 1];
+	string line;
+
+	DEBUG_ShowMsg("Executing command file %s...", filename);
+
+	while (getline(in, line)) {
+		strcpy(c, line.c_str());
+		strtok(c, DEBUG_COMMAND_FILE_COMMENT);
+		ParseCommand(c);
+	}
+	in.close();
+
+	return true;
+}
+
+bool ParseCommand(char* str)
+{
 	char* found = str;
 	for(char* idx = found;*idx != 0; idx++)
 		*idx = toupper(*idx);
@@ -1160,13 +1198,20 @@ bool ParseCommand(char* str) {
 	}
 
 	if (command == "DA") { // Disassemble
-		Bit16u seg = (Bit16u)GetHexValue(found, found); found++;
-		Bit32u ofs = GetHexValue(found, found); found++;
-		Bit32u num = GetHexValue(found, found); found++;
+		uint16_t seg = (uint16_t)GetHexValue(found, found);
+		found++;
+		uint32_t ofs = GetHexValue(found, found);
+		found++;
+		uint32_t num = GetHexValue(found, found);
+		found++;
 		char filename[13];
 		for (int i = 0; i < 12; i++) {
-			if (found[i] && (found[i] != ' ')) filename[i] = found[i];
-			else { filename[i] = 0; break; };
+			if (found[i] && (found[i] != ' ')) {
+				filename[i] = found[i];
+			} else {
+				filename[i] = 0;
+				break;
+			};
 		};
 		filename[12] = 0;
 		DisassembleMemory(seg, ofs, num, filename);
@@ -1248,11 +1293,15 @@ bool ParseCommand(char* str) {
 	if (command == "EXEC") {
 		char filename[13];
 		for (int i = 0; i < 12; i++) {
-			if (found[i] && (found[i] != ' ')) filename[i] = found[i];
-			else { filename[i] = 0; break; };
+			if (found[i] && (found[i] != ' ')) {
+				filename[i] = found[i];
+			} else {
+				filename[i] = 0;
+				break;
+			};
 		};
 		filename[12] = 0;
-		DEBUG_ExecCommandFile(filename);
+		run_command_file(filename);
 		return true;
 	}
 
@@ -1964,28 +2013,6 @@ Bitu DEBUG_Loop(void) {
 extern SDL_Window *pdc_window;
 extern std::queue<SDL_Event> pdc_event_queue;
 
-bool DEBUG_ExecCommandFile(const char* filename)
-{
-	#define DEBUG_COMMAND_FILE_COMMENT ";"
-	ifstream in(filename);
-	if (!in) return false;
-	
-	char *pch;
-	char c[MAXCMDLEN + 1];
-	string line;
-	
-	DEBUG_ShowMsg("Executing command file %s...", filename);
-	
-	while (getline(in, line)) {		
-		strcpy(c, line.c_str());
-		strtok(c, DEBUG_COMMAND_FILE_COMMENT);
-		ParseCommand(c);
-	}
-	in.close();
-
-	return true;
-}
-
 void DEBUG_Enable(bool pressed)
 {
 	if (!pressed)
@@ -2010,10 +2037,10 @@ void DEBUG_Enable(bool pressed)
 	SDL_RaiseWindow(pdc_window);
 	SDL_SetWindowInputFocus(pdc_window);
 	SetCodeWinStart();
-	if(runautoexec) {
-		runautoexec=false;
-		DEBUG_ExecCommandFile(autoexec.c_str());
-	}	
+	if (runautoexec) {
+		runautoexec = false;
+		run_command_file(autoexec.c_str());
+	}
 	DEBUG_DrawScreen();
 
 	// Maybe show help for the first time in the debugger
@@ -2023,7 +2050,7 @@ void DEBUG_Enable(bool pressed)
 		was_help_shown = true;
 	}
 
-	static bool runautoexec=true;
+	static bool runautoexec = true;
 
 	// Start the debugging loops
 	debugging = true;
@@ -2370,9 +2397,9 @@ void DEBUG_ShutDown(Section * /*sec*/) {
 Bitu debugCallback;
 
 void DEBUG_Init(Section* sec) {
-	Section_prop * section=static_cast<Section_prop *>(sec);
+	Section_prop* section = static_cast<Section_prop*>(sec);
 
-//	MSG_Add("DEBUG_CONFIGFILE_HELP","Debugger related options.\n");
+	//	MSG_Add("DEBUG_CONFIGFILE_HELP","Debugger related options.\n");
 	DEBUG_DrawScreen();
 	/* Add some keyhandlers */
 	MAPPER_AddHandler(DEBUG_Enable, SDL_SCANCODE_PAUSE, MMOD2, "debugger",
@@ -2388,7 +2415,7 @@ void DEBUG_Init(Section* sec) {
 	/* shutdown function */
 	sec->AddDestroyFunction(&DEBUG_ShutDown);
 	/* Setup Debug Autoexec from file */
-	autoexec=section->Get_string("autoexec");
+	autoexec = section->Get_string("autoexec");
 }
 
 // DEBUGGING VAR STUFF
@@ -2472,57 +2499,72 @@ bool CDebugVar::LoadVars(char *name)
 	return true;
 }
 
-static void DisassembleMemory(Bit16u seg, Bit32u ofs1, Bit32u num, char* filename)
+static void DisassembleMemory(uint16_t seg, uint32_t ofs1, uint32_t num, char* filename)
 {
-	if (num <= 0) return;
-
-	char dline[200];Bitu size;Bitu c;
-	char buffer[128];
-	char temp[16];
-	static char line30[31] = "                              ";
-	if (strlen(filename) == 0) sprintf(filename,"DISASM.TXT");
-
-	FILE* f = fopen(filename,"wb");
-	if (!f) {
-		DEBUG_ShowMsg("DEBUG: Disassembly failed.\n",filename);
+	if (num <= 0) {
 		return;
 	}
 
-	DEBUG_ShowMsg("DEBUG: Disassembling %04X bytes from %04X:%04X to %s...",num,seg,ofs1,filename);
+	char dline[200];
+	Bitu size;
+	Bitu c;
+	char buffer[128];
+	char temp[16];
+	static char line30[31] = "                              ";
+	if (strlen(filename) == 0) {
+		sprintf(filename, "DISASM.TXT");
+	}
 
+	FILE* f = fopen(filename, "wb");
+	if (!f) {
+		DEBUG_ShowMsg("DEBUG: Disassembly failed.\n", filename);
+		return;
+	}
+
+	DEBUG_ShowMsg("DEBUG: Disassembling %04X bytes from %04X:%04X to %s...",
+	              num,
+	              seg,
+	              ofs1,
+	              filename);
 
 	for (Bitu x = 0; x < num; x++) {
-		PhysPt start = GetAddress(seg,ofs1+x);
+		PhysPt start = GetAddress(seg, ofs1 + x);
 
-		sprintf(buffer,"%04X:%04X  ",seg,ofs1+x);
-		size = DasmI386(dline,start,reg_eip,cpu.code.big);
+		sprintf(buffer, "%04X:%04X  ", seg, ofs1 + x);
+		size = DasmI386(dline, start, reg_eip, cpu.code.big);
 
-		if (size > 1) x += size - 1;
+		if (size > 1) {
+			x += size - 1;
+		}
 
 		for (c = 0; c < size; c++) {
-			Bit8u value;
-			if (mem_readb_checked(start+c,&value)) value = 0;
-			sprintf(temp,"%02X",value);
-			strcat(buffer,temp);
+			uint8_t value;
+			if (mem_readb_checked(start + c, &value)) {
+				value = 0;
+			}
+			sprintf(temp, "%02X", value);
+			strcat(buffer, temp);
 		}
 
 		// Spacepad it up to 30 characters
 		size_t byteslen = strlen(buffer);
 		if (byteslen && (byteslen < 31)) {
 			line30[31 - byteslen] = 0;
-			strcat(buffer,line30);
+			strcat(buffer, line30);
 			line30[31 - byteslen] = ' ';
+		} else {
+			strcat(buffer, line30);
 		}
-		else 	strcat(buffer,line30);
 
-		fprintf(f,"%s%s\n",buffer,dline);
+		fprintf(f, "%s%s\n", buffer, dline);
 	}
 
 	fclose(f);
-	DEBUG_ShowMsg("DEBUG: Disassembly successful.\n",filename);
+	DEBUG_ShowMsg("DEBUG: Disassembly successful.\n", filename);
 }
 
-static void SaveMemory(uint16_t seg, uint32_t ofs1, uint32_t num) {
+static void SaveMemory(uint16_t seg, uint32_t ofs1, uint32_t num)
+{
 	FILE* f = fopen("MEMDUMP.TXT","wt");
 	if (!f) {
 		DEBUG_ShowMsg("DEBUG: Memory dump failed.\n");
