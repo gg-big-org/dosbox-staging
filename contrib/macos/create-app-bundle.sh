@@ -35,6 +35,16 @@ install -m 644 "README"                                    "$dst/SharedSupport/m
 install -m 644 "docs/README.video"                         "$dst/SharedSupport/video.txt"
 # install -d     "$dst/Contents/_CodeSignature/" # ?
 
+install -m 755 "contrib/macos/Start DOSBox.command"        "dist/"
+
+# Hide extension of "Start DOSBox.command" in Finder
+xattr -x -w com.apple.FinderInfo "00 00 00 00 00 00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00" "dist/Start DOSBox.command"
+
+# Set up visual appearance of the root folder of the DMG image
+install -d "dist/.hidden"
+install -m 644 "contrib/macos/background/background.tiff"  "dist/.hidden/"
+install -m 644 "contrib/macos/DS_Store"                    "dist/.DS_Store"
+
 # Fill README template file
 sed -i -e "s|%VERSION%|$version|"                     "$dst/Info.plist"
 sed -i -e "s|%GIT_COMMIT%|$GITHUB_SHA|"               "$dst/SharedSupport/README"
